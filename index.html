@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Do este tiste pastelito</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #050509;
+      overflow: hidden;
+      font-family: 'Consolas', 'Courier New', monospace;
+      user-select: none;
+      cursor: grab;
+    }
+    body:active {
+      cursor: grabbing;
+    }
+    canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+    }
+    .mensaje {
+      position: fixed;
+      top: 4%;
+      left: 0;
+      width: 100%;
+      text-align: center;
+      color: #ffd6e7;
+      font-size: clamp(1.5rem, 3.5vw, 2.8rem);
+      font-weight: bold;
+      letter-spacing: 3px;
+      text-shadow: 0 0 12px hsla(335, 85%, 85%, 0.9), 0 0 30px rgba(255, 190, 220, 0.6);
+      pointer-events: none;
+      z-index: 10;
+      animation: flotarTexto 3s ease-in-out infinite;
+    }
+    @keyframes flotarTexto {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+  </style>
+</head>
+<body>
+
+<div class="mensaje">Do este tiste Pastelito Hermoso ❤️</div>
+<canvas id="canvas"></canvas>
+
+<script>
+window.addEventListener('DOMContentLoaded', () => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+
+  let width = window.innerWidth || document.documentElement.clientWidth || 800;
+  let height = window.innerHeight || document.documentElement.clientHeight || 600;
+
+  function resize() {
+    width = canvas.width = window.innerWidth || document.documentElement.clientWidth || 800;
+    height = canvas.height = window.innerHeight || document.documentElement.clientHeight || 600;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  const chars = " .:-=+*#%@";
+  let points3D = [];
+  let particles = [];
+
+  // Rotación en los 3 ejes (X, Y, Z)
+  let rotX = 0.12;
+  let rotY = 0;
+  let rotZ = 0;
+  let targetRotX = 0.12;
+  let targetRotY = 0;
+  let targetRotZ = 0;
+  let mouseMoved = false;
+
+  function handleMove(clientX, clientY) {
+    mouseMoved = true;
+    const nx = (clientX / width) * 2 - 1;
+    const ny = (clientY / height) * 2 - 1;
+    targetRotY = nx * Math.PI * 2;     // 360° en Y
+    targetRotX = ny * Math.PI * 2;     // 360° en X
+    targetRotZ = (nx * ny) * Math.PI;  // Inclinación 3D en Z
+  }
+
+  window.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+  window.addEventListener('touchmove', (e) => {
+    if (e.touches.length > 0) handleMove(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+
+  function rotateLocal(px, py, pz, rx, rz) {
+    const y1 = py * Math.cos(rx) - pz * Math.sin(rx);
+    const z1 = py * Math.sin(rx) + pz * Math.cos(rx);
+    const x2 = px * Math.cos(rz) - y1 * Math.sin(rz);
+    const y2 = px * Math.sin(rz) + y1 * Math.cos(rz);
+    return { x: x2, y: y2, z: z1 };
+  }
+
+  function addTulip({ x, y, z, rx, rz, scale, type }) {
+    // 1. Tallo
+    const stemSteps = 40;
+    for (let i = 0; i <= stemSteps; i++) {
+      const t = i / stemSteps;
+      const sx = x * (1 - t * 0.85);
+      const sy = y + (155 - y) * t;
+      const sz = z * (1 - t * 0.85);
+
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 2) {
+        points3D.push({
+          x: sx + Math.cos(a) * 3.5,
+          y: sy,
+          z: sz + Math.sin(a) * 3.5,
+          r: 55, g: 165, b: 80,
+          density: 0.78
+        });
+      }
+    }
+
+    // 2. Hojas envolventes
+    for (let leafIdx = 0; leafIdx < 2; leafIdx++) {
+      const leafAngle = leafIdx * Math.PI + (x * 0.02);
+      for (let u = 0; u <= 1; u += 0.05) {
+        const leafWidth = Math.sin(u * Math.PI) * 15 * scale;
+        for (let v = -1; v <= 1; v += 0.25) {
+          const localX = Math.cos(leafAngle) * (10 + u * 44 * scale) - Math.sin(leafAngle) * (v * leafWidth);
+          const localZ = Math.sin(leafAngle) * (10 + u * 44 * scale) + Math.cos(leafAngle) * (v * leafWidth);
+          const localY = y + 95 - Math.sin(u * Math.PI * 0.75) * 68 * scale;
+
+          const shade = 1 - Math.abs(v) * 0.25;
+          points3D.push({
+            x: x * 0.5 + localX,
+            y: localY,
+            z: z * 0.5 + localZ,
+            r: Math.floor(45 * shade),
+            g: Math.floor((150 + u * 50) * shade),
+            b: Math.floor(75 * shade),
+            density: 0.68 + (1 - Math.abs(v)) * 0.3
+          });
+        }
+      }
+    }
+
+    // 3. Pétalos del tulipán (6 pétalos en 2 capas)
+    for (let p = 0; p < 6; p++) {
+      const isInner = p >= 3;
+      const baseAngle = (p % 3) * ((Math.PI * 2) / 3) + (isInner ? Math.PI / 3 : 0);
+      const petalRadius = (isInner ? 22 : 26) * scale;
+      const petalHeight = (isInner ? 56 : 60) * scale;
+
+      for (let u = 0; u <= 1; u += 0.05) {
+        const cupProfile = Math.sin(u * Math.PI * 0.88);
+        const angularSpan = (isInner ? 0.85 : 0.95) * Math.sin(u * Math.PI * 0.92 + 0.15);
+
+        for (let v = -1; v <= 1; v += 0.18) {
+          const theta = baseAngle + v * angularSpan;
+          const bulge = (1 - v * v) * 4.5 * scale;
+          const r = cupProfile * petalRadius + bulge;
+
+          const lx = Math.cos(theta) * r;
+          const lz = Math.sin(theta) * r;
+          const ly = -u * petalHeight;
+
+          const rot = rotateLocal(lx, ly, lz, rx, rz);
+          const edgeHighlight = Math.abs(v) > 0.72 ? 1.18 : 1.0;
+          const verticalGrad = 0.8 + u * 0.3;
+
+          let cr, cg, cb;
+          if (type === 'pink') {
+            cr = Math.min(255, (240 + u * 15) * edgeHighlight);
+            cg = Math.min(255, (70 + u * 100) * verticalGrad * edgeHighlight);
+            cb = Math.min(255, (140 + u * 80) * verticalGrad * edgeHighlight);
+          } else {
+            cr = Math.min(255, (230 + u * 25) * edgeHighlight);
+            cg = Math.min(255, (232 + u * 23) * edgeHighlight);
+            cb = Math.min(255, (220 + u * 35) * edgeHighlight);
+          }
+
+          points3D.push({
+            x: x + rot.x,
+            y: y + rot.y,
+            z: z + rot.z,
+            r: cr, g: cg, b: cb,
+            density: 0.55 + u * 0.35
+          });
+        }
+      }
+    }
+  }
+
+  function buildBouquet3D() {
+    points3D = [];
+    const tulips = [
+      { x: 0,    y: -145, z: 15,   rx: 0.05,  rz: 0.0,   scale: 1.28, type: 'pink' },
+      { x: -65,  y: -125, z: 35,   rx: 0.15,  rz: 0.25,  scale: 1.18, type: 'white' },
+      { x: 65,   y: -125, z: 35,   rx: 0.15,  rz: -0.25, scale: 1.18, type: 'pink' },
+      { x: -35,  y: -135, z: -40,  rx: -0.2,  rz: 0.15,  scale: 1.18, type: 'pink' },
+      { x: 35,   y: -135, z: -40,  rx: -0.2,  rz: -0.15, scale: 1.18, type: 'white' },
+      { x: -105, y: -95,  z: -10,  rx: 0.05,  rz: 0.42,  scale: 1.08, type: 'pink' },
+      { x: 105,  y: -95,  z: -10,  rx: 0.05,  rz: -0.42, scale: 1.08, type: 'white' },
+      { x: 0,    y: -105, z: 65,   rx: 0.35,  rz: 0.0,   scale: 1.12, type: 'white' },
+      { x: 0,    y: -115, z: -70,  rx: -0.35, rz: 0.0,   scale: 1.10, type: 'pink' }
+    ];
+
+    tulips.forEach(addTulip);
+
+    // Moño
+    for (let a = 0; a < Math.PI * 2; a += 0.14) {
+      for (let h = -8; h <= 8; h += 3) {
+        const r = 24 + Math.cos(a * 2) * 3;
+        points3D.push({
+          x: Math.cos(a) * r,
+          y: 95 + h,
+          z: Math.sin(a) * r,
+          r: 255, g: 130, b: 175,
+          density: 0.92
+        });
+      }
+    }
+    for (const side of [-1, 1]) {
+      for (let u = 0; u <= 1; u += 0.07) {
+        for (let v = -1; v <= 1; v += 0.22) {
+          points3D.push({
+            x: side * (24 + Math.sin(u * Math.PI) * 48),
+            y: 98 + v * (14 * Math.sin(u * Math.PI)) + u * 18,
+            z: Math.cos(u * Math.PI) * 16,
+            r: 255, g: 145, b: 185,
+            density: 0.85
+          });
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < 100; i++) {
+    particles.push({
+      x: Math.random(),
+      y: Math.random(),
+      speed: 0.0005 + Math.random() * 0.0012,
+      char: ['.', '*', '+', '·', '✦'][Math.floor(Math.random() * 5)],
+      alpha: 0.25 + Math.random() * 0.65
+    });
+  }
+
+  buildBouquet3D();
+
+  let time = 0;
+
+  function draw() {
+    ctx.fillStyle = '#050509';
+    ctx.fillRect(0, 0, width, height);
+
+    if (!mouseMoved) {
+      targetRotY = Math.sin(time * 0.6) * 0.5;
+    }
+
+    rotX += (targetRotX - rotX) * 0.08;
+    rotY += (targetRotY - rotY) * 0.08;
+    rotZ += (targetRotZ - rotZ) * 0.08;
+
+    // Partículas de fondo
+    ctx.font = 'bold 13px monospace';
+    for (const p of particles) {
+      p.y -= p.speed;
+      if (p.y < 0) p.y = 1;
+      const twinkle = 0.5 + 0.5 * Math.sin(time * 3 + p.x * 25);
+      ctx.fillStyle = `rgba(255, 200, 230, ${p.alpha * twinkle})`;
+      ctx.fillText(p.char, p.x * width, p.y * height);
+    }
+
+    const baseScale = Math.min(width, height) / 380;
+    const fov = 550;
+
+    const cx = Math.cos(rotX), sx = Math.sin(rotX);
+    const cy = Math.cos(rotY), sy = Math.sin(rotY);
+    const cz = Math.cos(rotZ), sz = Math.sin(rotZ);
+
+    const projected = new Array(points3D.length);
+
+    for (let i = 0; i < points3D.length; i++) {
+      const pt = points3D[i];
+
+      const y1 = pt.y * cx - pt.z * sx;
+      const z1 = pt.y * sx + pt.z * cx;
+      const x1 = pt.x;
+
+      const x2 = x1 * cy + z1 * sy;
+      const z2 = -x1 * sy + z1 * cy;
+      const y2 = y1;
+
+      const x3 = x2 * cz - y2 * sz;
+      const y3 = x2 * sz + y2 * cz;
+      const z3 = z2;
+
+      const perspective = fov / (fov + z3 + 220);
+      projected[i] = {
+        screenX: width / 2 + x3 * perspective * baseScale,
+        screenY: height / 2 + 45 + y3 * perspective * baseScale,
+        z: z3,
+        pt
+      };
+    }
+
+    projected.sort((a, b) => b.z - a.z);
+
+    const wavePos = ((time * 180) % 600) - 300;
+    const fontSize = Math.max(9, Math.round(11 * baseScale));
+    ctx.font = `bold ${fontSize}px monospace`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+
+    for (let i = 0; i < projected.length; i++) {
+      const { pt, screenX, screenY, z } = projected[i];
+
+      const distWave = Math.abs((pt.x + pt.y * 0.6) - wavePos);
+      const boost = distWave < 45 ? (1 - distWave / 45) * 0.65 : 0;
+      const depthLight = Math.max(0.5, Math.min(1.25, 1 - z / 260));
+
+      const finalDensity = Math.min(1, pt.density * depthLight + boost * 0.45);
+      const ch = chars[Math.floor(finalDensity * (chars.length - 1))];
+
+      const r = Math.min(255, Math.floor(pt.r * depthLight + boost * 110));
+      const g = Math.min(255, Math.floor(pt.g * depthLight + boost * 110));
+      const b = Math.min(255, Math.floor(pt.b * depthLight + boost * 110));
+
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillText(ch, screenX, screenY);
+    }
+
+    time += 0.035;
+    requestAnimationFrame(draw);
+  }
+
+  draw();
+});
+</script>
+</body>
+</html>
